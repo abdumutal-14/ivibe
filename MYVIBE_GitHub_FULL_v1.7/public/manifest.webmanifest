@@ -1,0 +1,21 @@
+{
+  "id": "/",
+  "name": "MYVIBE",
+  "short_name": "MYVIBE",
+  "description": "Shaxsiy musiqa olamingiz",
+  "lang": "uz",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#232B60",
+  "theme_color": "#232B60",
+  "icons": [
+    {
+      "src": "/myvibe-icon.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
