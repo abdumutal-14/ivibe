@@ -5,31 +5,46 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#232B60" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="myvibe-viewport-revision" content="fixed-3" />
   <title>MYVIBE</title>
   <style id="myvibe-viewport-style">
-    html, body, #root {
+    html, body {
       box-sizing: border-box;
-      width: 100%;
-      max-width: 100%;
-      min-width: 0;
-      height: 100%;
       margin: 0;
       padding: 0;
-      overflow: hidden;
+      width: 100%;
+      height: 100%;
+      max-width: 100%;
+      overflow: hidden !important;
       overscroll-behavior: none;
+      background: #232B60;
       -webkit-text-size-adjust: 100%;
       text-size-adjust: 100%;
-      background: #232B60;
-      touch-action: manipulation;
-      touch-action: pan-x pan-y;
+      touch-action: pan-x pan-y !important;
     }
-    #root { display: flex; height: 100dvh; position: relative; }
-    #root :where(*) {
-      touch-action: manipulation;
-      touch-action: pan-x pan-y;
+    body { position: fixed; inset: 0; }
+    #root {
+      box-sizing: border-box;
+      position: absolute;
+      inset: 0;
+      display: flex;
+      width: 100%;
+      min-width: 0;
+      max-width: 100%;
+      height: 100%;
+      height: 100dvh;
+      overflow: hidden !important;
+      overscroll-behavior: none;
     }
-    #root input:not([type="range"]):not([type="checkbox"]):not([type="radio"]),
-    #root textarea, #root select { font-size: 16px !important; }
+    #root > * { min-width: 0; max-width: 100%; }
+    body * {
+      touch-action: pan-x pan-y !important;
+    }
+    body input[type="range"], body [role="slider"] {
+      touch-action: none !important;
+    }
+    body input:not([type="range"]):not([type="checkbox"]):not([type="radio"]),
+    body textarea, body select { font-size: 16px !important; }
   </style>
   <script>
     // Install before the app renders, including for standalone Safari.
@@ -50,6 +65,33 @@
       ['touchstart', 'touchmove'].forEach(function (name) {
         document.addEventListener(name, stopPinch, options);
       });
+      // Also intercept WebKit's gesture events at the window capture phase.
+      ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (name) {
+        window.addEventListener(name, stopZoom, options);
+      });
+
+      // Explicit diagnostics are opt-in: no network requests or personal data.
+      if (new URLSearchParams(window.location.search).get('viewportdebug') === '1') {
+        window.addEventListener('DOMContentLoaded', function () {
+          var panel = document.createElement('div');
+          panel.setAttribute('aria-hidden', 'true');
+          panel.style.cssText = 'position:fixed;z-index:2147483647;top:env(safe-area-inset-top,0px);left:0;right:0;background:#151a3a;color:white;font:12px/1.4 monospace;padding:6px;pointer-events:none;text-align:center';
+          document.body.appendChild(panel);
+          var draw = function () {
+            var v = window.visualViewport, root = document.getElementById('root');
+            panel.textContent = 'MYVIBE fixed-3 | scale ' + (v ? v.scale.toFixed(2) : '?') +
+              ' | viewport ' + (v ? Math.round(v.width) + 'x' + Math.round(v.height) : '?') +
+              ' | root ' + (root ? root.clientWidth + 'x' + root.clientHeight : '?') +
+              ' | standalone ' + (navigator.standalone || matchMedia('(display-mode: standalone)').matches ? 'yes' : 'no');
+          };
+          draw();
+          window.addEventListener('resize', draw);
+          if (window.visualViewport) {
+            window.visualViewport.addEventListener('resize', draw);
+            window.visualViewport.addEventListener('scroll', draw);
+          }
+        });
+      }
       // Suppress fast double-tap page zoom, without swallowing control taps.
       var lastTap = 0, lastX = 0, lastY = 0;
       document.addEventListener('touchend', function (event) {
