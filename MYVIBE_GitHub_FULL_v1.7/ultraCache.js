@@ -1,4 +1,4 @@
-import * as FS from 'expo-file-system/legacy';
+import * as FS from './fileStore';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {cacheEvictions} from './ultraCore';
 const LIMIT=100*1024*1024,MAX=20*1024*1024;

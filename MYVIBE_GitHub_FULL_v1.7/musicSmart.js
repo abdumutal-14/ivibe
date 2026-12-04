@@ -1,10 +1,10 @@
-import * as FS from 'expo-file-system/legacy';
+import * as FS from './fileStore';
 import * as ImageManipulator from 'expo-image-manipulator';
 import {decode,encode} from 'base64-arraybuffer';
 import jpeg from 'jpeg-js';
 import {parseID3,parseMP4,filenameMetadata,paletteFromPixels,normalizeText} from './smartCore';
 const dir=()=>FS.documentDirectory+'myvibe/';
-export const coverUri=t=>t?.coverFile?dir()+t.coverFile:undefined;
+export const coverUri=t=>t?.coverFile?FS.cachedUri(dir()+t.coverFile):undefined;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 let lastLookup=0, lookupChain=Promise.resolve();
 async function lookup(t){
@@ -24,7 +24,7 @@ export async function extractLocal(t){
  const fallback=filenameMetadata(t.filename||t.title||'');const out={...fallback};if(!t.file)return out;
  try{const {picture,...tags}=await readTags(t);Object.assign(out,tags);if(picture){const tmp=dir()+t.id+'.embedded.'+(picture.mime==='image/png'?'png':'jpg');try{await FS.writeAsStringAsync(tmp,encode(picture.bytes.buffer.slice(picture.bytes.byteOffset,picture.bytes.byteOffset+picture.bytes.byteLength)),{encoding:FS.EncodingType.Base64});Object.assign(out,await saveArtwork(t.id,tmp));}catch{}finally{await FS.deleteAsync(tmp,{idempotent:true}).catch(()=>{});}}}catch{}return out;
 }
-async function saveArtwork(id,uri){const image=await ImageManipulator.manipulateAsync(uri,[{resize:{width:500}}],{compress:.85,format:ImageManipulator.SaveFormat.JPEG});const coverFile=id+'.cover.jpg';await FS.deleteAsync(dir()+coverFile,{idempotent:true});await FS.copyAsync({from:image.uri,to:dir()+coverFile});let palette;try{const thumb=await ImageManipulator.manipulateAsync(image.uri,[{resize:{width:24,height:24}}],{base64:true,compress:.8,format:ImageManipulator.SaveFormat.JPEG});try{palette=paletteFromPixels(jpeg.decode(new Uint8Array(decode(thumb.base64)),{useTArray:true}).data);}finally{await FS.deleteAsync(thumb.uri,{idempotent:true}).catch(()=>{});}}catch{}finally{await FS.deleteAsync(image.uri,{idempotent:true}).catch(()=>{});}return {coverFile,palette};}
+async function saveArtwork(id,uri){const image=await ImageManipulator.manipulateAsync(await FS.playableUri(uri),[{resize:{width:500}}],{compress:.85,format:ImageManipulator.SaveFormat.JPEG});const coverFile=id+'.cover.jpg';await FS.deleteAsync(dir()+coverFile,{idempotent:true});await FS.copyAsync({from:image.uri,to:dir()+coverFile});await FS.playableUri(dir()+coverFile);let palette;try{const thumb=await ImageManipulator.manipulateAsync(image.uri,[{resize:{width:24,height:24}}],{base64:true,compress:.8,format:ImageManipulator.SaveFormat.JPEG});try{palette=paletteFromPixels(jpeg.decode(new Uint8Array(decode(thumb.base64)),{useTArray:true}).data);}finally{await FS.deleteAsync(thumb.uri,{idempotent:true}).catch(()=>{});}}catch{}finally{await FS.deleteAsync(image.uri,{idempotent:true}).catch(()=>{});}return {coverFile,palette};}
 export const findMetadata=lookup;
 export async function applyCatalog(t,choice){const out={title:choice.title,artist:choice.artist,album:choice.album,genre:choice.genre||t.genre||'',metadataSource:'MusicBrainz',releaseId:choice.releaseId};if(!t.coverFile){const tmp=dir()+t.id+'.cover.tmp';try{const r=await FS.downloadAsync('https://coverartarchive.org/release/'+choice.releaseId+'/front-500',tmp);if(r.status>=200&&r.status<300){const info=await FS.getInfoAsync(tmp);if(info.size<8*1024*1024)Object.assign(out,await saveArtwork(t.id,tmp));}}catch{}finally{await FS.deleteAsync(tmp,{idempotent:true}).catch(()=>{});}}return out;}
 export async function autoCatalog(t){const choices=await lookup(t);if(!t.artist)return null;const exact=choices.filter(c=>normalizeText(c.title)===normalizeText(t.title)&&normalizeText(c.artist)===normalizeText(t.artist)&&(!t.album||normalizeText(t.album)===normalizeText(c.album)));const albums=new Set(exact.map(c=>normalizeText(c.album)));if(exact.length&&albums.size===1)return applyCatalog(t,exact[0]);return null;}
