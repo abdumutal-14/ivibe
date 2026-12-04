@@ -1,0 +1,12 @@
+import {readFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+const {parseID3,parseMP4,filenameMetadata,paletteFromPixels,normalizeText}=await import('data:text/javascript;base64,'+readFileSync(new URL('../smartCore.js',import.meta.url)).toString('base64'));
+const textFrame=(id,t)=>{const p=Buffer.concat([Buffer.from([3]),Buffer.from(t)]);const h=Buffer.alloc(10);h.write(id);h.writeUInt32BE(p.length,4);return Buffer.concat([h,p]);};
+const frames=Buffer.concat([textFrame('TIT2','Tungi sayohat'),textFrame('TPE1','Ijrochi'),textFrame('TALB','Albom')]);const h=Buffer.alloc(10);h.write('ID3');h[3]=3;h[8]=(frames.length>>7)&127;h[9]=frames.length&127;
+assert.deepEqual(parseID3(Buffer.concat([h,frames])),{title:'Tungi sayohat',artist:'Ijrochi',album:'Albom',metadataSource:'ID3'});
+assert.deepEqual(parseID3(Buffer.from('bad')),{});
+const apic=Buffer.concat([Buffer.from([0]),Buffer.from('image/jpeg\0'),Buffer.from([3,0,255,216,255,217])]);const ph=Buffer.alloc(10);ph.write('APIC');ph.writeUInt32BE(apic.length,4);const pf=Buffer.concat([ph,apic]);h[8]=0;h[9]=pf.length;assert.equal(parseID3(Buffer.concat([h,pf])).picture.mime,'image/jpeg');
+const atom=(name,body)=>{const h=Buffer.alloc(8);h.writeUInt32BE(body.length+8);h.write(name,4,'latin1');return Buffer.concat([h,body]);};
+const data=(v,k=1)=>{const h=Buffer.alloc(8);h.writeUInt32BE(k);return atom('data',Buffer.concat([h,Buffer.from(v)]));};
+const tags=atom('moov',atom('udta',atom('meta',Buffer.concat([Buffer.alloc(4),atom('ilst',Buffer.concat([atom('©nam',data('Test track')),atom('©ART',data('Test artist')),atom('covr',data([255,216,255,217],13))]))]))));const mp=parseMP4(tags);assert.equal(mp.title,'Test track');assert.equal(mp.artist,'Test artist');assert.equal(mp.picture.mime,'image/jpeg');assert.deepEqual(parseMP4(Buffer.alloc(2)),{});
+assert.equal(filenameMetadata('Artist - Song.mp3').artist,'Artist');assert.equal(filenameMetadata('song.m4a').title,'song');assert.equal(normalizeText('Hello, WORLD!'),'hello world');const pal=paletteFromPixels(new Uint8Array([255,0,0,255,255,0,0,255,0,0,255,255]));assert.equal(pal.length,3);assert(pal.every(x=>/^#[0-9a-f]{6}$/.test(x)));assert.equal(paletteFromPixels([]).length,3);console.log('PASS: ID3 title/artist/album/APIC, MP4 title/artist/cover, invalid inputs, filename, normalization and palette.');

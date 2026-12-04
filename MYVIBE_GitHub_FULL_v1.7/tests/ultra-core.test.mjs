@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const {dayKey,recordListening,listeningReport,cacheEvictions,pcmEnvelope,translationLines}=await import('data:text/javascript;base64,'+readFileSync(new URL('../ultraCore.js',import.meta.url)).toString('base64'));
+const now=new Date(2026,11,4,12).getTime(), yesterday=new Date(2026,11,3,12).getTime(), old=new Date(2026,10,1,12).getTime();
+let days=recordListening({},'a',0,true,now);days=recordListening(days,'a',1,false,now);days=recordListening(days,'b',2,true,yesterday);days=recordListening(days,'a',3,true,old);
+const tracks=[{id:'a',title:'A',artist:'Artist',genre:'Pop'},{id:'b',title:'B',artist:'Artist',genre:'Jazz'}];
+assert.equal(dayKey(now),'2026-12-04');assert.equal(listeningReport(days,tracks,'week',now).seconds,3);assert.equal(listeningReport(days,tracks,'month',now).plays,2);assert.equal(listeningReport(days,tracks,'year',now).seconds,6);assert.equal(listeningReport(days,tracks,'month',now).artists[0].seconds,3);assert.equal(listeningReport({},tracks,'month',now).unique,0);assert.equal(recordListening({},'a',1000,true,now)[dayKey(now)].a.seconds,3);
+assert.deepEqual(cacheEvictions([{id:'a',size:6,at:1},{id:'b',size:5,at:2},{id:'c',size:4,at:3}],10,['a']),{remove:['b'],total:10});assert.deepEqual(cacheEvictions([{id:'a',size:11,at:1}],10,['a']),{remove:[],total:11});
+const n=1600,wav=Buffer.alloc(44+n*2);wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(8000,24);wav.writeUInt32LE(16000,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(n*2,40);for(let i=800;i<n;i++)wav.writeInt16LE(10000,44+2*i);const env=pcmEnvelope(wav);assert.equal(env.interval,.1);assert.equal(env.levels.length,2);assert.equal(env.levels[0],0);assert(env.levels[1]>.7&&env.levels[1]<.8);assert.equal(pcmEnvelope(Buffer.alloc(2)),null);assert.equal(pcmEnvelope(wav.subarray(0,60)),null);
+assert.deepEqual(translationLines({segments:[{text:'A'},{text:'B'}]}),['A','B']);assert.deepEqual(translationLines({text:'A\nB'}),['A','B']);
+console.log('PASS: date buckets, week/month/year report, plays, ranking, capped delta, cache eviction/protection, PCM amplitude, malformed WAV, translation line alignment.');

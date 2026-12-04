@@ -1,0 +1,39 @@
+{
+  "expo": {
+    "name": "MYVIBE",
+    "slug": "myvibe-personal",
+    "version": "1.7.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "bundleIdentifier": "com.myvibe.personalplayer",
+      "supportsTablet": true,
+      "infoPlist": {
+        "UIBackgroundModes": [
+          "audio"
+        ],
+        "ITSAppUsesNonExemptEncryption": false
+      },
+      "icon": "./assets/icon.png"
+    },
+    "plugins": [
+      [
+        "expo-audio",
+        {
+          "enableBackgroundPlayback": true,
+          "enableBackgroundRecording": false,
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/icon.png",
+          "imageWidth": 112,
+          "backgroundColor": "#232B60"
+        }
+      ]
+    ],
+    "icon": "./assets/icon.png"
+  }
+}
