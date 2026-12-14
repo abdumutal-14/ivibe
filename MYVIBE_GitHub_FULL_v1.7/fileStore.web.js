@@ -151,3 +151,6 @@ export function createDownloadResumable(url, dest, options = {}, progress) {
     }
   };
 }
+
+// Return the stored Blob directly for browser Storage uploads (no base64 round trip).
+export async function readBlobAsync(uri) { return getBlob(uri); }
