@@ -76,8 +76,28 @@ function MusicApp({onReady}){
  const showTranslation=()=>appAlert('AI tarjima','Mavjud transkripsiya Google Gemini xizmatiga yuboriladi. Tarjima xato bo‘lishi mumkin.',[{text:'Bekor',style:'cancel'},{text:'Tarjima',onPress:translateLyrics}]);
 
  useEffect(()=>{if(!ready||!lib.autoLyrics||!user||!current||currentLyrics||!status.playing||busy||aiRunning.current.size||attempted.current.has(current.id))return;attempted.current.add(current.id);makeLyrics(current).catch(e=>setAiError(e.message));},[ready,lib.autoLyrics,user,current?.id,!!currentLyrics,status.playing,busy,lyricBusy]);
- async function askAI(body){if(!cloud||!user)throw Error('Avval Cloud bo‘limidan hisobga kiring.');const {data,error}=await cloud.functions.invoke('myvibe-ai',{body});if(error){let msg=error.message;try{const detail=await error.context?.json();if(detail?.error)msg=detail.error;}catch{}throw Error(msg);}if(data?.error)throw Error(data.error);return data;}
- async function makeLyrics(t){if(!t||aiRunning.current.size)return;if(!cloud||!user)throw Error("Avval Cloud bo‘limidan hisobga kiring.");const ext=(t.filename||t.file||t.path||'').split('.').pop().toLowerCase();if(!['mp3','m4a','mp4','wav','flac'].includes(ext))throw Error('AI Lyrics uchun MP3, M4A, MP4, WAV yoki FLAC kerak.');aiRunning.current.add(t.id);setLyricBusy(t.id);setAiError('');try{if(!remote.some(r=>r.id===t.id)&&!t.path){await upload(t);}const result=await askAI({action:'lyrics',id:t.id});setLib(l=>({...l,lyrics:{...l.lyrics,[t.id]:result}}));}finally{aiRunning.current.delete(t.id);setLyricBusy(null);}}
+ async function askAI(body){
+ if(!cloud||!user)throw Error('Avval Cloud bo‘limidan hisobga kiring.');
+ // The web transport preserves the server's actual HTTP and JSON error, including 422.
+ if(Platform.OS==='web'){
+  const {data:{session},error:sessionError}=await cloud.auth.getSession();
+  if(sessionError||!session?.access_token)throw Error('Cloud sessiyasi tugagan. Qayta kiring.');
+  const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),140000);
+  let res,raw;
+  try{
+   res=await fetch(url.replace(/\/$/,'')+'/functions/v1/myvibe-ai',{method:'POST',headers:{apikey:key,Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},body:JSON.stringify(body),signal:controller.signal});
+   raw=await res.text();
+  }catch(e){throw Error(e?.name==='AbortError'?'Gemini javobi vaqtida kelmadi.':'AI serveriga ulanishda xato. Internetni tekshirib qayta sinang.');}
+  finally{clearTimeout(timer);}
+  let result;try{result=JSON.parse(raw);}catch{throw Error('AI server javobi o‘qilmadi (HTTP '+res.status+').');}
+  if(!res.ok||result?.error)throw Error(result?.error||'AI server xatosi (HTTP '+res.status+').');
+  return result;
+ }
+ const {data,error}=await cloud.functions.invoke('myvibe-ai',{body});
+ if(error){let msg=error.message;try{const detail=await error.context?.json();if(detail?.error)msg=detail.error;}catch{}throw Error(msg);}
+ if(data?.error)throw Error(data.error);return data;
+}
+ async function makeLyrics(t){if(!t||aiRunning.current.size)return;if(!cloud||!user)throw Error("Avval Cloud bo‘limidan hisobga kiring.");const ext=(t.filename||t.file||t.path||'').split('.').pop().toLowerCase();if(!['mp3','m4a','mp4','wav','flac'].includes(ext))throw Error('AI Lyrics uchun MP3, M4A, MP4, WAV yoki FLAC kerak.');aiRunning.current.add(t.id);setLyricBusy(t.id);setAiError('');try{if(!remote.some(r=>r.id===t.id)&&!t.path){try{await upload(t,12*1024*1024);}catch(e){throw Error('Cloud yuklash: '+(e?.message||'Fayl yuborilmadi'));}}const result=await askAI({action:'lyrics',id:t.id});setLib(l=>({...l,lyrics:{...l.lyrics,[t.id]:result}}));}finally{aiRunning.current.delete(t.id);setLyricBusy(null);}}
  function confirmLyrics(t){appAlert('AI Lyrics','Audio fayl Supabase va Google Gemini xizmatiga yuboriladi. Faqat qayta ishlash huquqiga ega audio fayllardan foydalaning. Google Gemini API tarif va limitlari amal qiladi. 12 MB gacha audio, vaqt belgilari taxminiy.',[{text:'Bekor',style:'cancel'},{text:'Boshlash',onPress:()=>makeLyrics(t).catch(e=>setAiError(e.message))}]);}
  function changeAuto(v){if(!v){setLib(l=>({...l,autoLyrics:false}));return;}appAlert('Avtomatik AI Lyrics','Birinchi ijroda saqlanmagan audio Cloudga yuklanib Google Gemini orqali tahlil qilinadi. Kuniga 10 ta yangi so‘rov chegarasi. Faqat ruxsatli audio fayllar uchun.',[{text:'Bekor',style:'cancel'},{text:'Roziman',onPress:()=>{attempted.current.clear();setLib(l=>({...l,autoLyrics:true}));}}]);}
  useEffect(()=>{if(ready&&tab==='ai'&&user&&lib.autoRecs&&!aiBusy&&Date.now()-(lib.recsAt||0)>86400000&&Date.now()-recAttempt.current>86400000&&(Object.keys(lib.history).length||lib.preferences.trim()))recommend();},[ready,tab,user,lib.autoRecs,lib.recsAt,aiBusy,lib.preferences,Object.keys(lib.history).length]);
@@ -105,7 +125,17 @@ function MusicApp({onReady}){
  async function signed(t){if(!cloud||!user||t.owner!==user)throw Error('Bulutli trek uchun hisobga kiring.');return checked(await cloud.storage.from('music').createSignedUrl(t.path,3600)).signedUrl;}
  async function source(t){if(t.file&&(await FS.getInfoAsync(DIR()+t.file)).exists)return FS.playableUri(DIR()+t.file);const cached=t.owner===user&&await cachedSource(user,t.id);return cached?FS.playableUri(cached):signed(t);}
  async function start(items,id,shuffle=false){if(!items.length)return;let ordered=[...items];if(shuffle){for(let i=ordered.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[ordered[i],ordered[j]]=[ordered[j],ordered[i]];}}else if(id){const index=ordered.findIndex(t=>t.id===id);ordered=[...ordered.slice(index),...ordered.slice(0,index)];}const valid=[],sources=[];for(const t of ordered){try{sources.push(await source(t));valid.push(t);}catch(e){if(t.id===id)throw e;}}if(!valid.length)throw Error('Ijro etiladigan musiqa yo‘q.');player.pause();player.clear();sources.forEach(x=>player.add(x));player.loop=loop;setQueue(valid);player.skipTo(0);player.setActiveForLockScreen(true,{title:valid[0].title,artist:valid[0].artist||'MYVIBE',albumTitle:valid[0].album,artworkUrl:coverUri(valid[0])});player.play();if(valid.length!==ordered.length)appAlert('Offline rejim','Mavjud bo‘lmagan treklar navbatdan o‘tkazildi.');}
- async function upload(t){if(!cloud||!user)throw Error('Avval Cloud bo‘limidan hisobga kiring.');if(!t.file)throw Error('Mahalliy fayl yo‘q.');if(remote.some(r=>r.id===t.id))return;const uri=DIR()+t.file,info=await FS.getInfoAsync(uri);if(!info.exists)throw Error('Fayl topilmadi.');if(info.size>20*1024*1024)throw Error('MVP uchun 20 MB limit.');const path=user+'/'+t.file;const data=decode(await FS.readAsStringAsync(uri,{encoding:FS.EncodingType.Base64}));checked(await cloud.storage.from('music').upload(path,data,{contentType:t.mime,upsert:true}));checked(await cloud.from('tracks').upsert({id:t.id,owner:user,path,title:t.title,filename:t.filename,mime:t.mime}));await refresh();}
+ async function upload(t,maxSize=20*1024*1024){
+ if(!cloud||!user)throw Error('Avval Cloud bo‘limidan hisobga kiring.');if(!t.file)throw Error('Mahalliy fayl yo‘q.');if(remote.some(r=>r.id===t.id))return;
+ const uri=DIR()+t.file,info=await FS.getInfoAsync(uri);if(!info.exists)throw Error('Mahalliy fayl topilmadi.');
+ if(info.size>maxSize)throw Error(Math.floor(maxSize/1024/1024)+' MB limit.');
+ const path=user+'/'+t.file;
+ const data=Platform.OS==='web'&&typeof FS.readBlobAsync==='function'?await FS.readBlobAsync(uri):decode(await FS.readAsStringAsync(uri,{encoding:FS.EncodingType.Base64}));
+ try{checked(await cloud.storage.from('music').upload(path,data,{contentType:t.mime||'application/octet-stream',upsert:true}));}catch(e){throw Error('Audio Storage: '+(e?.message||'Yuklanmadi'));}
+ try{checked(await cloud.from('tracks').upsert({id:t.id,owner:user,path,title:t.title,filename:t.filename,mime:t.mime}));}catch(e){throw Error('Trek registri: '+(e?.message||'Saqlanmadi'));}
+ // Once the object and registry row are saved, a failed list refresh must not block Lyrics.
+ await refresh().catch(()=>{});
+}
  async function download(t){const ext=t.path.split('.').pop().toLowerCase();if(!types[ext])throw Error('Noma’lum format.');const file=t.id+'.'+ext;const result=await FS.downloadAsync(await signed(t),DIR()+file);if(result.status<200||result.status>=300){await FS.deleteAsync(DIR()+file,{idempotent:true});throw Error('Yuklash muvaffaqiyatsiz: '+result.status);}setLib(l=>({...l,tracks:[{...t,file},...l.tracks.filter(x=>x.id!==t.id)]}));}
  function openPlayer(pane='cover'){tap();setImmersive(false);if(tab!=='player')setBackTab(tab);setPlayerPane(pane);setTab('player');}
  function openLibrary(id='all'){setFilter(id);setQ('');setTab('library');}
