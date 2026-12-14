@@ -2,17 +2,34 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 const env=(n:string)=>Deno.env.get(n)||'';
 const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version','Access-Control-Allow-Methods':'POST, OPTIONS'};
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,'Content-Type':'application/json'}});
+class GeminiError extends Error {
+ constructor(public code:string,public status:number,public safeMessage:string){super(code);this.name='GeminiError';}
+}
 async function gemini(key:string, instruction:string, parts:any[], timeout=45000){
- const model=env('GEMINI_MODEL')||'gemini-3.8-flash';
- if(!/^[a-z0-9.-]+$/i.test(model))throw Error('Invalid Gemini model');
- const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{method:'POST',headers:{'x-goog-api-key':key,'Content-Type':'application/json'},body:JSON.stringify({systemInstruction:{parts:[{text:instruction}]},contents:[{role:'user',parts}],generationConfig:{responseMimeType:'application/json',maxOutputTokens:8192}}),signal:AbortSignal.timeout(timeout)});
- if(!r.ok)throw Error('Gemini HTTP '+r.status);
+ const model=env('GEMINI_MODEL')||'gemini-3.5-flash-lite';
+ if(!/^[a-z0-9.-]+$/i.test(model))throw new GeminiError('model_config',503,'Gemini modeli noto‘g‘ri sozlangan.');
+ const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{method:'POST',headers:{'x-goog-api-key':key,'Content-Type':'application/json'},body:JSON.stringify({systemInstruction:{parts:[{text:instruction}]},contents:[{role:'user',parts}],generationConfig:{responseMimeType:'application/json',maxOutputTokens:8192,...(model==='gemini-3.5-flash-lite'?{thinkingConfig:{thinkingLevel:'minimal'}}:{})}}),signal:AbortSignal.timeout(timeout)});
+ if(!r.ok){
+  const messages:Record<number,string>={
+   400:'Gemini (400): API kaliti, audio formati yoki so‘rov parametrlari noto‘g‘ri.',
+   401:'Gemini (401): API kalitini tekshiring.',
+   403:'Gemini (403): API kaliti yoki modelga ruxsatni tekshiring.',
+   404:'Gemini (404): model bu API kaliti uchun mavjud emas.',
+   429:'Gemini (429): API limiti tugagan. Google AI Studio limitlarini tekshiring.',
+   503:'Gemini (503): xizmat vaqtincha band.'
+  };
+  throw new GeminiError('http_'+r.status,r.status===429?429:502,messages[r.status]||'Gemini API xatosi ('+r.status+').');
+ }
  const d=await r.json();
  const candidate=d.candidates?.[0];
- if(candidate?.finishReason!=='STOP')throw Error('Gemini output incomplete');
+ if(candidate?.finishReason!=='STOP'){
+  const reason=String(candidate?.finishReason||d.promptFeedback?.blockReason||'NO_CANDIDATE');
+  const code=/^[A-Z_]{1,50}$/.test(reason)?reason:'UNKNOWN';
+  throw new GeminiError('finish_'+code,422,code==='MAX_TOKENS'?'Gemini javobi uzunlik limitidan oshdi. Qisqaroq audio bilan sinang.':'Gemini audio yoki matnni to‘liq qayta ishlay olmadi ('+code+').');
+ }
  const output=candidate.content?.parts?.filter((p:any)=>!p.thought&&typeof p.text==='string').map((p:any)=>p.text).join('');
- if(!output)throw Error('Gemini output empty');
- return JSON.parse(output);
+ if(!output)throw new GeminiError('empty',422,'Gemini bo‘sh javob qaytardi.');
+ try{return JSON.parse(output)}catch{throw new GeminiError('invalid_json',502,'Gemini javobi kerakli formatda emas. Qayta sinang.');}
 }
 const clean=(v:unknown,n=200)=>typeof v==='string'?v.trim().slice(0,n):'';
 const extOK=new Set(['mp3','m4a','mp4','wav','flac']);
@@ -95,5 +112,11 @@ Deno.serve(async(req)=>{
    return json({summary:clean(result.summary,500),local,discovery});
   }
   return json({error:'Unknown action'},400);
- }catch(e){console.error('MYVIBE AI failed',e instanceof Error?e.name:'Error');return json({error:'AI so‘rovi bajarilmadi. Internet, server va Gemini API limitlarini tekshiring.'},500);}
+ }catch(e){
+ if(e instanceof GeminiError){console.error('MYVIBE AI failed',e.code);return json({error:e.safeMessage},e.status);}
+ const name=e instanceof Error?e.name:'Error';
+ console.error('MYVIBE AI failed',name);
+ if(name==='TimeoutError'||name==='AbortError')return json({error:'Gemini javobi kechikdi. Qisqaroq audio bilan sinab ko‘ring.'},504);
+ return json({error:'AI so‘rovi bajarilmadi. Server yoki tarmoq xatosi.'},500);
+ }
 });
