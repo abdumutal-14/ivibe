@@ -18,7 +18,7 @@ if (Platform.OS === 'web' && typeof document !== 'undefined') {
         margin: 0; padding: 0; width: 100%; min-width: 0;
         max-width: 100%; height: 100%; overflow: hidden;
         overscroll-behavior: none; touch-action: pan-x pan-y;
-        -webkit-text-size-adjust: 100%; background-color: #232B60;
+        -webkit-text-size-adjust: 100%; background-color: #090B14;
       }
       #root { height: 100dvh; }
       input:not([type="range"]):not([type="checkbox"]):not([type="radio"]), textarea {
